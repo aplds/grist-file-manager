@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestionnaire de fichiers — widget Grist</title>
+<script src="./grist-plugin-api.js"></script>
+<style>
+  :root {
+    --brand: #000091; --brand-soft: #e3e3fd;
+    --ink: #161616; --muted: #666;
+    --bord: #ddd; --bord-fort: #929292;
+    --fond: #f6f6f6; --carte: #fff;
+    --ok: #18753c; --ok-fond: #b8fec9;
+    --ko: #ce0500; --ko-fond: #ffdedd;
+    --attente-fond: #eee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--fond); color: var(--ink);
+    font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .sous { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pastille {
+    font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px;
+    background: var(--attente-fond); color: var(--ink); white-space: nowrap;
+  }
+  .pastille-ok { background: var(--ok-fond); color: #1b5e2c; }
+  .pastille-ko { background: var(--ko-fond); color: var(--ko); }
+  .bloc { background: var(--carte); border: 1px solid var(--bord); border-radius: 4px; padding: 14px 16px; margin-bottom: 14px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  #tests { list-style: none; margin: 0; padding: 0; }
+  #tests li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 14px; flex-wrap: wrap; }
+  #tests .stat { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--attente-fond); }
+  #tests .stat.ok { background: var(--ok-fond); color: #1b5e2c; }
+  #tests .stat.ko { background: var(--ko-fond); color: var(--ko); }
+  #tests .detail { flex-basis: 100%; color: var(--muted); font-size: 12.5px; margin: 0; font-family: ui-monospace, monospace; }
+  .depot {
+    border: 2px dashed var(--bord-fort); text-align: center; padding: 26px 16px;
+    cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  }
+  .depot.survol { border-color: var(--brand); background: var(--brand-soft); }
+  .depot .fort { font-weight: 600; color: var(--brand); margin: 0; }
+  .depot .aide { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  #avancement { margin-top: 8px; font-size: 13px; text-align: left; }
+  .barre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .barre input[type="search"] {
+    flex: 1; min-width: 160px; min-height: 34px; padding: 5px 10px;
+    border: 1px solid var(--bord-fort); border-radius: 4px; font: inherit;
+  }
+  .barre .resume { color: var(--muted); font-size: 13px; margin-left: auto; }
+  button {
+    font: inherit; font-size: 13.5px; font-weight: 500; min-height: 34px;
+    padding: 5px 12px; border-radius: 4px; border: 1px solid transparent;
+    background: var(--brand); color: #fff; cursor: pointer;
+  }
+  button:hover { background: #1212ff; }
+  button.bordure { background: var(--carte); color: var(--brand); border-color: var(--bord-fort); }
+  button.bordure:hover { background: var(--brand-soft); }
+  button[disabled] { opacity: 0.5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--bord-fort); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+  tbody tr:hover td { background: var(--fond); }
+  td.nom { font-weight: 600; word-break: break-all; }
+  td.tel { white-space: nowrap; }
+  .vide { text-align: center; color: var(--muted); padding: 18px 8px; margin: 0; }
+  .pied { color: var(--muted); font-size: 12.5px; margin: 4px 2px 0; }
+  #hors-grist ol { margin: 8px 0; padding-left: 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Gestionnaire de fichiers</h1>
+    <p class="sous">Le document Grist comme armoire à fichiers : déposer, retrouver, télécharger.</p>
+  </div>
+  <span id="etat-connexion" class="pastille">connexion…</span>
+</header>
+
+<section id="hors-grist" class="bloc" hidden>
+  <h2>Hors document Grist</h2>
+  <p>Cette page est un widget Grist : elle fonctionne ajoutée à un document, pas ouverte seule.</p>
+  <ol>
+    <li>Héberger ce dossier (par exemple GitHub Pages) en HTTPS.</li>
+    <li>Dans un document Grist : <em>Ajouter un widget → Personnalisé (Custom URL)</em>, coller l'adresse de <code>index.html</code>.</li>
+    <li>Dans la configuration du widget, donner l'<strong>accès complet</strong> (Full access) : sans lui, aucun jeton n'est délivré.</li>
+  </ol>
+</section>
+
+<section id="diag" class="bloc">
+  <h2>Diagnostic de l'instance</h2>
+  <ul id="tests">
+    <li data-test="jeton">Jeton d'accès <span class="stat">en attente</span><p class="detail"></p></li>
+    <li data-test="liste">Liste des pièces <span class="stat">en attente</span><p class="detail"></p></li>
+    <li data-test="envoi">Envoi d'une pièce <span class="stat">en attente</span><p class="detail"></p></li>
+    <li data-test="telechargement">Téléchargement <span class="stat">en attente</span><p class="detail"></p></li>
+    <li data-test="orphelins">Retrait des pièces orphelines <span class="stat">en attente</span><p class="detail"></p></li>
+  </ul>
+  <p class="note">Ce panneau dit précisément ce que l'instance accepte. C'est la raison d'être de cet
+outil : chaque ligne correspond à un appel d'API, tenté pour de vrai.</p>
+</section>
+
+<section id="depot" class="depot" title="Déposer des fichiers">
+  <p class="fort">Déposer des fichiers ici, ou cliquer pour choisir</p>
+  <p class="aide">Les pièces rejoignent le magasin du document (table <code>_grist_Attachments</code>).</p>
+  <div id="avancement"></div>
+  <input id="choix" type="file" multiple hidden>
+</section>
+
+<section id="gestion" class="bloc">
+  <div class="barre">
+    <input id="recherche" type="search" placeholder="Filtrer par nom de fichier…">
+    <span class="resume" id="resume"></span>
+    <button id="btn-orphelins" class="bordure" title="Supprime les pièces que plus aucune cellule ne référence (droits de propriétaire, selon la version de Grist)">Retirer les pièces orphelines</button>
+    <button id="btn-rafraichir" class="bordure">Rafraîchir</button>
+  </div>
+  <table>
+    <thead><tr><th>Fichier</th><th>Taille</th><th>Déposé le</th><th></th></tr></thead>
+    <tbody id="corps"></tbody>
+  </table>
+  <p id="vide" class="vide" hidden>Aucune pièce dans ce document. Déposez le premier fichier ci-dessus.</p>
+</section>
+
+<p class="pied">Limites assumées : Grist n'offre pas de suppression pièce par pièce (une pièce retirée
+d'une cellule reste dans le magasin) ; la taille maximale par fichier est fixée par l'instance
+(<code>GRIST_MAX_UPLOAD_ATTACHMENT_MB</code>) ; « Retirer les pièces orphelines » exige d'être
+propriétaire du document et une version récente de Grist. Le contenu des pièces voyage avec le
+document : exporter le <code>.grist</code>, c'est sauvegarder les fichiers.</p>
+
+<script>
+"use strict";
+
+// ---- État partagé (aussi pilotable depuis la console : window.gfm) ----
+const etat = { base: null, token: null, pieces: [], filtre: "" };
+window.gfm = { etat, envoyerFichier, rafraichir, telecharger, retirerOrphelins };
+
+const $ = (s) => document.querySelector(s);
+const tests = {
+  jeton: { stat: "en attente", detail: "" },
+  liste: { stat: "en attente", detail: "" },
+  envoi: { stat: "en attente", detail: "" },
+  telechargement: { stat: "en attente", detail: "" },
+  orphelins: { stat: "en attente", detail: "" },
+};
+
+function rendTests() {
+  for (const [nom, t] of Object.entries(tests)) {
+    const li = document.querySelector('#tests li[data-test="' + nom + '"]');
+    if (!li) continue;
+    const stat = li.querySelector(".stat");
+    stat.textContent = t.stat;
+    stat.className = "stat" + (t.stat === "OK" ? " ok" : t.stat === "échec" ? " ko" : "");
+    li.querySelector(".detail").textContent = t.detail;
+  }
+}
+function ok(nom, detail) { tests[nom] = { stat: "OK", detail: detail || "" }; rendTests(); }
+function ko(nom, detail) { tests[nom] = { stat: "échec", detail: detail || "" }; rendTests(); }
+function attente(nom, detail) { tests[nom] = { stat: "en attente", detail: detail || "" }; rendTests(); }
+
+// ---- API Grist ----
+const url = (p) => etat.base + p + (p.includes("?") ? "&" : "?") + "auth=" + encodeURIComponent(etat.token);
+
+async function rafraichir() {
+  if (!etat.token) return;
+  try {
+    const r = await fetch(url("/attachments"));
+    if (!r.ok) throw new Error("HTTP " + r.status + " : " + (await r.text()).slice(0, 200));
+    const j = await r.json();
+    etat.pieces = (j.records || []).map((x) => ({
+      id: x.id,
+      nom: (x.fields && x.fields.fileName) || "sans nom",
+      taille: (x.fields && x.fields.fileSize) || 0,
+      date: (x.fields && x.fields.timeUploaded) || null,
+    })).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    ok("liste", etat.pieces.length + " pièce(s) dans le document");
+    rendListe();
+  } catch (e) {
+    ko("liste", String(e.message || e));
+    rendListe();
+  }
+}
+
+async function envoyerFichier(fichier) {
+  if (!etat.token) throw new Error("pas de jeton");
+  const fd = new FormData();
+  fd.append("upload", fichier, fichier.name);
+  // Piège éprouvé : sans cet en-tête, l'anti-CSRF de Grist répond 401.
+  const r = await fetch(url("/attachments"), {
+    method: "POST",
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+    body: fd,
+  });
+  const txt = await r.text();
+  if (!r.ok) throw new Error("HTTP " + r.status + " : " + txt.slice(0, 200));
+  ok("envoi", fichier.name + " → pièce n°" + txt.replace(/[\[\]]/g, ""));
+  await rafraichir();
+  return txt;
+}
+
+async function telecharger(id, nom) {
+  if (!etat.token) return;
+  attente("telechargement", "téléchargement de " + nom + "…");
+  try {
+    const r = await fetch(url("/attachments/" + id + "/download"));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nom;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    ok("telechargement", nom + " : " + blob.size + " octets reçus");
+  } catch (e) {
+    ko("telechargement", String(e.message || e));
+  }
+}
+
+async function retirerOrphelins() {
+  if (!etat.token) return;
+  attente("orphelins", "demande envoyée…");
+  try {
+    const r = await fetch(url("/attachments/removeUnused"), {
+      method: "POST",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    });
+    if (!r.ok) {
+      const detail = "HTTP " + r.status + (r.status === 403 ? " (droits de propriétaire requis)" : r.status === 404 ? " (endpoint absent de cette version de Grist)" : "");
+      ko("orphelins", detail);
+      return;
+    }
+    ok("orphelins", "pièces non référencées supprimées");
+    await rafraichir();
+  } catch (e) {
+    ko("orphelins", String(e.message || e));
+  }
+}
+
+// ---- Rendu ----
+function humain(octets) {
+  if (octets < 1024) return octets + " o";
+  const u = ["Ko", "Mo", "Go"];
+  let v = octets, i = -1;
+  while (v >= 1024 && i < 2) { v /= 1024; i++; }
+  return (Math.round(v * 10) / 10) + " " + u[i];
+}
+
+function rendListe() {
+  const filtres = etat.pieces.filter((p) => p.nom.toLowerCase().includes(etat.filtre));
+  const corps = $("#corps");
+  corps.replaceChildren();
+  for (const p of filtres) {
+    const tr = document.createElement("tr");
+    const tdNom = document.createElement("td"); tdNom.className = "nom"; tdNom.textContent = p.nom;
+    const tdTaille = document.createElement("td"); tdTaille.textContent = humain(p.taille);
+    const tdDate = document.createElement("td");
+    tdDate.textContent = p.date ? new Date(p.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—";
+    const tdTel = document.createElement("td"); tdTel.className = "tel";
+    const b = document.createElement("button");
+    b.className = "bordure"; b.textContent = "Télécharger";
+    b.addEventListener("click", () => telecharger(p.id, p.nom));
+    tdTel.append(b);
+    tr.append(tdNom, tdTaille, tdDate, tdTel);
+    corps.append(tr);
+  }
+  $("#vide").hidden = filtres.length > 0;
+  const total = etat.pieces.reduce((s, p) => s + (p.taille || 0), 0);
+  $("#resume").textContent = etat.pieces.length + " pièce(s), " + humain(total) + (etat.filtre ? " (" + filtres.length + " affichée(s))" : "");
+}
+
+// ---- Dépôt de fichiers ----
+const depot = $("#depot");
+const choix = $("#choix");
+depot.addEventListener("click", () => choix.click());
+depot.addEventListener("dragover", (e) => { e.preventDefault(); depot.classList.add("survol"); });
+depot.addEventListener("dragleave", () => depot.classList.remove("survol"));
+depot.addEventListener("drop", (e) => {
+  e.preventDefault();
+  depot.classList.remove("survol");
+  depose([...e.dataTransfer.files]);
+});
+choix.addEventListener("change", () => { depose([...choix.files]); choix.value = ""; });
+
+async function depose(fichiers) {
+  const av = $("#avancement");
+  for (const f of fichiers) {
+    const ligne = document.createElement("div");
+    ligne.textContent = "… " + f.name + " (" + humain(f.size) + ")";
+    av.append(ligne);
+    try {
+      await envoyerFichier(f);
+      ligne.textContent = "OK " + f.name + " déposé";
+    } catch (e) {
+      ligne.textContent = "Échec " + f.name + " : " + (e.message || e);
+      ko("envoi", f.name + " : " + (e.message || e));
+    }
+  }
+  setTimeout(() => { av.replaceChildren(); }, 4000);
+}
+
+$("#recherche").addEventListener("input", (e) => { etat.filtre = e.target.value.trim().toLowerCase(); rendListe(); });
+$("#btn-rafraichir").addEventListener("click", rafraichir);
+$("#btn-orphelins").addEventListener("click", () => {
+  if (confirm("Supprimer du document toutes les pièces qu'aucune cellule ne référence ?")) retirerOrphelins();
+});
+
+// ---- Démarrage ----
+(async function init() {
+  const pastille = $("#etat-connexion");
+  try {
+    if (!window.grist || !window.grist.getAccessToken) throw new Error("API plugin absente");
+    await grist.ready({ requiredAccess: "full" });
+    const jeton = await Promise.race([
+      grist.getAccessToken({ readOnly: false }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("aucune réponse de l'hôte (page ouverte hors Grist ?)")), 4000)),
+    ]);
+    if (!jeton || !jeton.token) throw new Error("jeton absent : accès complet requis dans la configuration du widget");
+    etat.base = jeton.baseUrl.replace("0.0.0.0", location.hostname);
+    etat.token = jeton.token;
+    ok("jeton", "jeton obtenu, base : " + etat.base);
+    pastille.textContent = "connecté au document";
+    pastille.className = "pastille pastille-ok";
+    await rafraichir();
+  } catch (e) {
+    ko("jeton", String(e.message || e));
+    pastille.textContent = "non connecté";
+    pastille.className = "pastille pastille-ko";
+    $("#hors-grist").hidden = false;
+    $("#depot").hidden = true;
+    $("#gestion").hidden = true;
+  }
+})();
+</script>
+</body>
+</html>
+
